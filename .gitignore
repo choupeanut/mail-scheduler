@@ -1,0 +1,4 @@
+mailer.db
+*.db
+__pycache__/
+.claude/

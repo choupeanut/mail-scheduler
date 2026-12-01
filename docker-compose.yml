@@ -1,0 +1,19 @@
+name: mail-scheduler
+services:
+  mailer:
+    build: .
+    image: mail-scheduler
+    container_name: mail-scheduler
+    restart: unless-stopped
+    network_mode: bridge    # 用預設 bridge，不另建網路
+    ports:
+      - "8025:8025"
+    volumes:
+      - mailer-data:/data   # 資料庫（設定、帳密、紀錄）存在這個 volume，重建容器不會遺失
+    environment:
+      TZ: Asia/Taipei
+      # BASIC_AUTH: "admin:請改成強密碼"      # 建議設定：整個網站需要登入
+      # ALLOWED_HOSTS: "mailer.mycompany.com" # 用其他網域名稱連線時才需要
+
+volumes:
+  mailer-data:

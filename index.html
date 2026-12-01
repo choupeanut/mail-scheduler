@@ -1,0 +1,838 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>郵件排程台</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234f46e5' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><rect x='2' y='4' width='20' height='16' rx='3'/><path d='m22 7-10 6L2 7'/></svg>">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f5f6f8; --surface: #fff; --surface-2: #f0f2f5; --border: #e3e6eb;
+  --text: #15181d; --muted: #6b7280;
+  --accent: #4f46e5; --accent-hover: #4338ca; --accent-weak: #eef0ff; --on-accent: #fff;
+  --ok: #15803d; --ok-weak: #dcfce7; --warn: #b45309; --warn-weak: #fef3c7; --err: #b91c1c; --err-weak: #fee2e2;
+  --radius: 12px;
+  --shadow: 0 1px 2px rgb(16 24 40 / .05), 0 1px 3px rgb(16 24 40 / .07);
+  --shadow-lg: 0 24px 48px -12px rgb(16 24 40 / .28);
+  font-family: system-ui, -apple-system, "Segoe UI", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  font-size: 15px; line-height: 1.5;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1115; --surface: #171a20; --surface-2: #20242c; --border: #2b303a;
+    --text: #e8eaee; --muted: #9aa1ad;
+    --accent: #818cf8; --accent-hover: #a5b4fc; --accent-weak: #25285a; --on-accent: #0f1115;
+    --ok: #4ade80; --ok-weak: #12301e; --warn: #fbbf24; --warn-weak: #382a0b; --err: #f87171; --err-weak: #3b1616;
+    --shadow: 0 1px 2px rgb(0 0 0 / .4); --shadow-lg: 0 24px 48px -12px rgb(0 0 0 / .7);
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+svg.i { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+[hidden] { display: none !important; }
+
+/* ---------- layout ---------- */
+.app { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh; }
+.nav { position: sticky; top: 0; height: 100vh; padding: 20px 14px; background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 3px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16.5px; padding: 2px 10px 20px; }
+.logo { width: 34px; height: 34px; border-radius: 10px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; }
+.nav a { display: flex; align-items: center; gap: 11px; padding: 9px 11px; border-radius: 9px; color: var(--muted); text-decoration: none; font-weight: 500; }
+.nav a:hover { background: var(--surface-2); color: var(--text); }
+.nav a[aria-current=page] { background: var(--accent-weak); color: var(--accent); }
+.count { margin-left: auto; min-width: 22px; text-align: center; font-size: 12px; padding: 0 7px; border-radius: 99px; background: var(--surface-2); color: var(--muted); }
+.count.err { background: var(--err-weak); color: var(--err); }
+.count:empty { display: none; }
+.nav-foot { margin-top: auto; padding: 12px; border-radius: 10px; background: var(--surface-2); font-size: 12.5px; color: var(--muted); display: flex; flex-direction: column; gap: 2px; }
+.nav-foot b { display: flex; align-items: center; gap: 8px; color: var(--text); font-weight: 600; }
+.pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); animation: pulse 2s infinite; }
+.pulse.off { background: var(--err); animation: none; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 60%, transparent); } 70%, 100% { box-shadow: 0 0 0 7px transparent; } }
+main { padding: 30px 40px 72px; max-width: 1200px; width: 100%; }
+.page-head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 24px; }
+.page-head h1 { margin: 0; font-size: 25px; letter-spacing: -.01em; }
+.page-head p { margin: 4px 0 0; color: var(--muted); }
+.page-head .btn { margin-left: auto; }
+@media (max-width: 860px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .nav { height: auto; flex-direction: row; overflow-x: auto; padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--border); z-index: 5; }
+  .brand, .nav-foot { display: none; }
+  .nav a { white-space: nowrap; }
+  main { padding: 22px 16px 72px; }
+  .page-head { flex-wrap: wrap; align-items: flex-start; }
+  .page-head .btn { margin-left: 0; }
+}
+
+/* ---------- controls ---------- */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 8px 15px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; font-weight: 500; white-space: nowrap; transition: background .15s, border-color .15s, color .15s; }
+.btn:hover { background: var(--surface-2); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn.danger { color: var(--err); }
+.btn.danger:hover { background: var(--err-weak); border-color: transparent; }
+.btn.danger-solid { background: var(--err); border-color: var(--err); color: #fff; }
+.btn.sm { padding: 5px 11px; font-size: 13.5px; border-radius: 8px; }
+.btn.sm svg.i { width: 16px; height: 16px; }
+.btn:disabled { opacity: .6; cursor: progress; }
+.icon-btn { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; border: 0; background: transparent; color: var(--muted); cursor: pointer; transition: background .15s, color .15s; }
+.icon-btn:hover { background: var(--surface-2); color: var(--text); }
+.icon-btn.danger:hover { background: var(--err-weak); color: var(--err); }
+.icon-btn:disabled { cursor: progress; }
+.spin { width: 16px; height: 16px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.switch { position: relative; display: inline-block; width: 40px; height: 23px; flex: none; }
+.switch input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
+.switch span { position: absolute; inset: 0; border-radius: 99px; background: var(--border); transition: background .2s; }
+.switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 17px; height: 17px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .3); transition: transform .2s; }
+.switch input:checked + span { background: var(--accent); }
+.switch input:checked + span::after { transform: translateX(17px); }
+.switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.switch input:disabled { cursor: not-allowed; }
+.switch input:disabled + span { opacity: .45; }
+
+.badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 99px; border: 0; font-size: 12.5px; font-weight: 500; background: var(--surface-2); color: var(--muted); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+button.badge { cursor: pointer; }
+.badge .t { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.badge.ok { background: var(--ok-weak); color: var(--ok); }
+.badge.warn { background: var(--warn-weak); color: var(--warn); }
+.badge.err { background: var(--err-weak); color: var(--err); }
+.badge.accent { background: var(--accent-weak); color: var(--accent); }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+
+/* ---------- surfaces ---------- */
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+.title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.sub > .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub svg.i { width: 14px; height: 14px; }
+.stack { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+
+.list-head, .row { display: grid; grid-template-columns: 44px minmax(0, 2.2fr) minmax(0, 1.4fr) minmax(0, 1.3fr) 184px; gap: 16px; align-items: center; padding: 14px 18px; }
+.list-head { padding-block: 10px; font-size: 12.5px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border); }
+.row { border-bottom: 1px solid var(--border); transition: background .15s; }
+.row:last-child { border-bottom: 0; }
+.row:hover { background: color-mix(in srgb, var(--surface-2) 50%, transparent); }
+.row.off .title { color: var(--muted); }
+.actions { display: flex; gap: 2px; justify-content: flex-end; }
+@media (max-width: 980px) {
+  .list-head { display: none; }
+  .row { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px 12px; }
+  .row .actions { grid-column: 3; grid-row: 1; }
+  .row .col-sched, .row .col-result { grid-column: 2 / 4; }
+}
+@media (max-width: 560px) { .row .acct { display: none; } }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; }
+.item { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.item-head { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.avatar { width: 42px; height: 42px; border-radius: 50%; background: var(--accent-weak); color: var(--accent); display: grid; place-items: center; font-weight: 700; font-size: 17px; flex: none; text-transform: uppercase; }
+.avatar.sq { border-radius: 11px; }
+.box { background: var(--surface-2); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; }
+.inline { display: flex; align-items: center; gap: 10px; }
+.kv { display: grid; grid-template-columns: 52px 1fr; gap: 8px 10px; margin: 0; font-size: 13.5px; align-items: center; }
+.kv dt { color: var(--muted); font-weight: 600; font-size: 12.5px; }
+.kv dd { margin: 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; }
+.item-foot { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 12px; margin-top: auto; }
+.push { margin-left: auto; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; margin-bottom: 18px; }
+.tile { padding: 16px 18px; text-decoration: none; color: inherit; display: flex; flex-direction: column; gap: 4px; transition: border-color .15s, transform .15s; }
+a.tile:hover { border-color: var(--accent); transform: translateY(-1px); }
+.tile .k { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; font-weight: 500; }
+.tile .k svg.i { width: 16px; height: 16px; }
+.tile .v { font-size: 27px; font-weight: 700; letter-spacing: -.02em; }
+.tile.err .v { color: var(--err); }
+.tile .s { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 1100px) { .panels { grid-template-columns: minmax(0, 1fr); } }
+.panel h2 { margin: 0; padding: 14px 18px; font-size: 15px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+.panel h2 a { font-size: 13px; font-weight: 500; color: var(--accent); text-decoration: none; }
+.mini { display: flex; gap: 12px; align-items: center; padding: 12px 18px; border-bottom: 1px solid var(--border); }
+.mini:last-child { border-bottom: 0; }
+.mini .when { margin-left: auto; text-align: right; font-size: 13px; color: var(--muted); white-space: nowrap; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.panel .none { padding: 28px 18px; text-align: center; color: var(--muted); font-size: 14px; }
+
+.setup { padding: 20px 22px; margin-bottom: 18px; background: linear-gradient(120deg, var(--accent-weak), var(--surface) 70%); }
+.setup h2 { margin: 0 0 2px; font-size: 17px; }
+.setup > p { margin: 0 0 16px; color: var(--muted); }
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.step { display: flex; gap: 12px; padding: 14px; border-radius: 11px; background: var(--surface); border: 1px solid var(--border); }
+.step .n { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--surface-2); color: var(--muted); flex: none; }
+.step .n svg.i { width: 15px; height: 15px; stroke-width: 3; }
+.step.done .n { background: var(--ok); color: #fff; }
+.step.next { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-weak); }
+.step.next .n { background: var(--accent); color: var(--on-accent); }
+.step b { display: block; }
+.step span { font-size: 13px; color: var(--muted); }
+.step .btn { margin-top: 10px; }
+
+.toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 18px; }
+.search { flex: 1; min-width: 220px; max-width: 340px; margin-left: auto; padding: 8px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); }
+.search:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-weak); }
+.day { margin: 22px 4px 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.day:first-child { margin-top: 0; }
+.log { display: grid; grid-template-columns: 46px 34px minmax(0, 1fr) auto minmax(0, 200px); gap: 14px; align-items: center; padding: 12px 18px; border-bottom: 1px solid var(--border); }
+.log:last-child { border-bottom: 0; }
+.log .time { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.log .ic, .mini .ic { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: var(--surface-2); color: var(--muted); flex: none; }
+.ic.ok { background: var(--ok-weak); color: var(--ok); }
+.ic.warn { background: var(--warn-weak); color: var(--warn); }
+.ic.err { background: var(--err-weak); color: var(--err); }
+.log > .badge:last-child { justify-self: end; }
+@media (max-width: 760px) {
+  .log { grid-template-columns: 40px 34px minmax(0, 1fr); gap: 6px 12px; }
+  .log > .badge { grid-column: 3; justify-self: start !important; }
+}
+.card.none { padding: 32px 18px; text-align: center; color: var(--muted); }
+.empty { text-align: center; padding: 60px 20px; }
+.empty .ic { width: 56px; height: 56px; border-radius: 16px; background: var(--accent-weak); color: var(--accent); display: inline-grid; place-items: center; margin-bottom: 14px; }
+.empty .ic svg.i { width: 28px; height: 28px; }
+.empty h3 { margin: 0 0 6px; font-size: 17px; }
+.empty p { margin: 0 auto 18px; color: var(--muted); max-width: 420px; }
+
+/* ---------- drawer & forms ---------- */
+dialog { color: var(--text); }
+dialog::backdrop { background: rgb(10 12 16 / .45); backdrop-filter: blur(2px); }
+dialog.drawer { margin: 0 0 0 auto; padding: 0; border: 0; width: min(560px, 100vw); max-width: 100vw; height: 100vh; max-height: 100vh; background: var(--surface); box-shadow: var(--shadow-lg); }
+dialog.drawer.wide { width: min(1000px, 100vw); }
+dialog.drawer[open] { display: flex; animation: slide .22s ease-out; }
+@keyframes slide { from { transform: translateX(32px); opacity: 0; } }
+.drawer form { display: flex; flex-direction: column; width: 100%; min-height: 0; }
+.drawer header { display: flex; align-items: center; gap: 12px; padding: 18px 24px; border-bottom: 1px solid var(--border); }
+.drawer header h2 { margin: 0; font-size: 18px; }
+.drawer header .icon-btn { margin-left: auto; }
+.drawer .body { flex: 1; overflow: auto; padding: 22px 24px 28px; display: flex; gap: 28px; align-items: flex-start; }
+.drawer .fields { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 18px; }
+.drawer footer { display: flex; align-items: center; gap: 8px; padding: 14px 24px; border-top: 1px solid var(--border); }
+.drawer footer .push { margin-left: auto; }
+@media (max-width: 860px) { .drawer .body { flex-direction: column; } }
+
+.field { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.field > label, .label { font-size: 13.5px; font-weight: 600; }
+.opt { font-weight: 400; color: var(--muted); font-size: 12.5px; margin-left: 4px; }
+.hint { font-size: 12.5px; color: var(--muted); }
+.field input:not([type=checkbox]):not([type=radio]), .field select, .field textarea {
+  width: 100%; padding: 9px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); transition: border-color .15s, box-shadow .15s;
+}
+.field textarea { resize: vertical; min-height: 150px; line-height: 1.65; }
+.field input:focus, .field select:focus, .field textarea:focus, .chips:focus-within { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-weak); }
+.hp { display: grid; grid-template-columns: 1fr 112px; gap: 12px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 560px) { .two { grid-template-columns: 1fr; } }
+fieldset.group { margin: 0; padding: 16px 18px 18px; border: 1px solid var(--border); border-radius: var(--radius); display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+fieldset.group legend { padding: 0 6px; margin-left: -6px; font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 7px; }
+fieldset.group legend svg.i { width: 16px; height: 16px; color: var(--accent); }
+.check-row { display: flex; align-items: center; gap: 12px; font-size: 14px; cursor: pointer; }
+.callout { display: flex; gap: 10px; padding: 11px 13px; border-radius: 10px; font-size: 13px; background: var(--warn-weak); color: var(--warn); }
+.callout.info { background: var(--accent-weak); color: var(--accent); }
+.callout svg.i { width: 16px; height: 16px; margin-top: 2px; }
+.callout:empty { display: none; }
+.presets { display: flex; gap: 8px; flex-wrap: wrap; }
+.pw { position: relative; }
+.pw input { padding-right: 42px !important; }
+.pw .icon-btn { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; }
+
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 10px; background: var(--surface-2); align-self: flex-start; }
+.seg label { position: relative; }
+.seg input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.seg span { display: block; padding: 6px 13px; border-radius: 8px; font-size: 13.5px; font-weight: 500; color: var(--muted); transition: background .15s, color .15s; }
+.seg input:checked + span { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.seg input:focus-visible + span { outline: 2px solid var(--accent); }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px; min-height: 44px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); cursor: text; transition: border-color .15s, box-shadow .15s; }
+.chip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 3px 2px 10px; border-radius: 99px; background: var(--accent-weak); color: var(--accent); font-size: 13.5px; max-width: 100%; }
+.chip.bad { background: var(--err-weak); color: var(--err); }
+.chip button { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
+.chip button:hover { background: color-mix(in srgb, currentColor 15%, transparent); }
+.chip svg.i { width: 13px; height: 13px; stroke-width: 2.5; }
+.chips input { flex: 1; min-width: 170px; padding: 4px !important; border: 0 !important; outline: none; background: transparent; box-shadow: none !important; }
+
+.preview { width: 360px; flex: none; position: sticky; top: 0; display: flex; flex-direction: column; gap: 10px; }
+@media (max-width: 860px) { .preview { width: 100%; position: static; } }
+.mail { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--surface); box-shadow: var(--shadow); }
+.mail dl { margin: 0; padding: 12px 16px; display: grid; grid-template-columns: 54px 1fr; gap: 5px 8px; background: var(--surface-2); border-bottom: 1px solid var(--border); font-size: 13px; }
+.mail dt { color: var(--muted); }
+.mail dd { margin: 0; overflow-wrap: anywhere; }
+.mail .subj { padding: 14px 16px 0; font-weight: 700; font-size: 16px; overflow-wrap: anywhere; }
+.mail .bd { padding: 10px 16px 18px; white-space: pre-wrap; font-size: 14px; line-height: 1.7; min-height: 140px; max-height: 360px; overflow: auto; overflow-wrap: anywhere; }
+.placeholder { color: var(--muted); font-style: italic; }
+.summary { display: flex; gap: 10px; padding: 12px 14px; border-radius: 10px; background: var(--accent-weak); color: var(--accent); font-size: 13.5px; }
+.summary svg.i { margin-top: 1px; }
+
+dialog.confirm { padding: 24px; border: 0; border-radius: 16px; width: min(420px, calc(100vw - 32px)); background: var(--surface); box-shadow: var(--shadow-lg); }
+dialog.confirm[open] { animation: pop .18s ease-out; }
+@keyframes pop { from { transform: scale(.96); opacity: 0; } }
+dialog.confirm h3 { margin: 0 0 8px; font-size: 17px; }
+dialog.confirm p { margin: 0 0 22px; color: var(--muted); }
+dialog.confirm .btns { display: flex; justify-content: flex-end; gap: 8px; }
+
+#toasts { inset: 18px 0 auto 0; margin: 0 auto; padding: 0; border: 0; background: transparent; overflow: visible; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+#toasts:not(:popover-open) { display: none; }
+.toast { display: flex; gap: 10px; align-items: flex-start; max-width: 440px; padding: 12px 16px; border-radius: 11px; background: #1d2129; color: #f2f3f5; box-shadow: var(--shadow-lg); font-size: 14px; animation: rise .2s ease-out; overflow-wrap: anywhere; }
+.toast svg.i { margin-top: 1px; }
+.toast.ok svg.i { color: #4ade80; }
+.toast.warn svg.i { color: #fbbf24; }
+.toast.err svg.i { color: #f87171; }
+@keyframes rise { from { transform: translateY(8px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="nav" aria-label="主要導覽">
+    <div class="brand"><span class="logo" data-icon="mail"></span>郵件排程台</div>
+    <a href="#dashboard" data-route="dashboard" data-icon="grid">總覽</a>
+    <a href="#jobs" data-route="jobs" data-icon="clock">寄信排程<span class="count" id="n-jobs"></span></a>
+    <a href="#accounts" data-route="accounts" data-icon="user">帳號<span class="count" id="n-accounts"></span></a>
+    <a href="#servers" data-route="servers" data-icon="server">郵件伺服器<span class="count" id="n-servers"></span></a>
+    <a href="#history" data-route="history" data-icon="history">寄送紀錄<span class="count" id="n-history" title="24 小時內的失敗次數"></span></a>
+    <div class="nav-foot">
+      <b><span class="pulse" id="pulse"></span><span id="conn">排程器運作中</span></b>
+      <span>每 20 秒檢查排程</span><span>每 15 分鐘 POP3 收信</span>
+    </div>
+  </nav>
+  <main>
+    <header class="page-head" id="head"></header>
+    <div id="view"></div>
+  </main>
+</div>
+<dialog id="drawer" class="drawer" aria-labelledby="ed-title"></dialog>
+<dialog id="confirm" class="confirm"></dialog>
+<div id="toasts" popover="manual" role="status" aria-live="polite"></div>
+
+<script>
+/* ---------- helpers ---------- */
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const ICONS = {
+  mail: '<rect x="2" y="4" width="20" height="16" rx="3"/><path d="m22 7-10 6L2 7"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>',
+  server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  send: '<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>',
+  inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
+  plug: '<path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5"/>',
+  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4.5M12 16h.01"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  forward: '<path d="m15 17 5-5-5-5"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  history: '<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
+};
+const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
+document.querySelectorAll('[data-icon]').forEach(el => el.insertAdjacentHTML('afterbegin', icon(el.dataset.icon)));
+
+const EMAIL = /^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/;
+const SEC = {starttls: 'STARTTLS', ssl: 'SSL/TLS', none: '不加密'};
+const SMTP_PORT = {starttls: 587, ssl: 465, none: 25}, POP_PORT = {ssl: 995, starttls: 110, none: 110};
+const REPEAT = {0: '只寄一次', 60: '每小時', 1440: '每天', 10080: '每週', custom: '自訂間隔'};
+const PRESETS = {
+  Gmail: {name: 'Gmail', host: 'smtp.gmail.com', port: 587, security: 'starttls', pop_host: 'pop.gmail.com', pop_port: 995, pop_security: 'ssl'},
+  'Microsoft 365': {name: 'Microsoft 365', host: 'smtp.office365.com', port: 587, security: 'starttls', pop_host: 'outlook.office365.com', pop_port: 995, pop_security: 'ssl'},
+  Yahoo: {name: 'Yahoo', host: 'smtp.mail.yahoo.com', port: 465, security: 'ssl', pop_host: 'pop.mail.yahoo.com', pop_port: 995, pop_security: 'ssl'},
+};
+
+const D = {servers: [], accounts: [], jobs: [], logs: []};
+const hist = {kind: 'all', q: '', job: null};  // 寄送紀錄的篩選條件
+const KIND = {send: ['寄信', 'send', '寄送成功'], forward: ['轉寄', 'forward', '轉寄成功'], fetch: ['收信', 'inbox', '成功']};
+const byId = (t, id) => D[t].find(r => r.id === +id);
+let online = true, inflight = 0;
+
+async function api(method, path, body) {
+  const r = await fetch('/api/' + path, {method, headers: {'Content-Type': 'application/json'}, body: body && JSON.stringify(body)});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+/* ---------- time & text ---------- */
+const dtf = new Intl.DateTimeFormat('zh-TW', {month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
+const rtf = new Intl.RelativeTimeFormat('zh-TW', {numeric: 'auto'});
+const fmt = s => s ? dtf.format(new Date(s)) : '—';
+function rel(s) {
+  const m = Math.round((new Date(s) - Date.now()) / 60000), a = Math.abs(m);
+  if (a < 1) return m >= 0 ? '即將' : '剛剛';
+  if (a < 60) return rtf.format(m, 'minute');
+  if (a < 1440) return rtf.format(Math.round(m / 60), 'hour');
+  return rtf.format(Math.round(m / 1440), 'day');
+}
+const localISO = d => new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+const nextHour = () => { const d = new Date(); d.setHours(d.getHours() + 1, 0, 0, 0); return localISO(d); };
+function every(m) {
+  m = +m;
+  if (!m) return '只寄一次';
+  if (m === 60) return '每小時';
+  if (m === 1440) return '每天';
+  if (m === 10080) return '每週';
+  if (m % 1440 === 0) return `每 ${m / 1440} 天`;
+  if (m % 60 === 0) return `每 ${m / 60} 小時`;
+  return `每 ${m} 分鐘`;
+}
+const tone = s => !s ? '' : s === 'OK' ? 'ok' : s.startsWith('錯誤') ? 'err'
+  : s.includes('失敗') ? (/成功|轉寄 [1-9]/.test(s) ? 'warn' : 'err') : 'ok';
+const short = (s, ok = '寄送成功') => s === 'OK' ? ok : s.length > 26 ? s.slice(0, 26) + '…' : s;
+const acctName = a => a.from_name ? `${a.from_name} <${a.from_addr || a.username}>` : (a.from_addr || a.username);
+const ib = (act, ic, label, t, id, cls = '') =>
+  `<button type="button" class="icon-btn ${cls}" data-act="${act}" data-t="${t}" data-id="${id}" title="${label}" aria-label="${label}">${icon(ic)}</button>`;
+const statusBadge = (s, ok) => `<button type="button" class="badge ${tone(s)}" data-act="detail" data-msg="${esc(s)}" title="${esc(s)}"><span class="dot"></span><span class="t">${esc(short(s, ok))}</span></button>`;
+const empty = (ic, h, p, t, label) => `<div class="card empty"><div class="ic">${icon(ic)}</div><h3>${h}</h3><p>${p}</p>
+  <button class="btn primary" data-act="new" data-t="${t}">${icon('plus')}${label}</button></div>`;
+const jobErr = j => tone(j.last_status) === 'err';
+const popErr = a => a.pop_enabled && tone(a.pop_status) === 'err';
+
+/* ---------- views ---------- */
+const VIEWS = {
+  dashboard: {title: '總覽', desc: '排程寄信與收信轉寄的即時狀況', add: ['jobs', '新增排程'], render: viewDashboard},
+  jobs: {title: '寄信排程', desc: '設定寄件帳號、收件者、內容與寄送時間', add: ['jobs', '新增排程'], render: viewJobs},
+  accounts: {title: '帳號', desc: '同一台伺服器可以掛多組不同帳密，並可開啟 POP3 收信自動轉寄', add: ['accounts', '新增帳號'], render: viewAccounts},
+  servers: {title: '郵件伺服器', desc: 'SMTP 寄信與 POP3 收信的連線設定', add: ['servers', '新增伺服器'], render: viewServers},
+  history: {title: '寄送紀錄', desc: '每一次寄信與轉寄的結果（顯示最近 1000 筆）', render: viewHistory},
+};
+const route = () => VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'dashboard';
+
+function render() {
+  const r = route(), v = VIEWS[r];
+  document.querySelectorAll('.nav a').forEach(a => a.dataset.route === r ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  const counts = {jobs: [D.jobs.filter(j => j.enabled).length, D.jobs.some(jobErr)],
+                  accounts: [D.accounts.length, D.accounts.some(popErr)], servers: [D.servers.length, false],
+                  history: [D.logs.filter(l => tone(l.status) === 'err' && Date.now() - new Date(l.ts) < 864e5).length, true]};
+  for (const [t, [n, bad]] of Object.entries(counts)) {
+    const el = $('#n-' + t);
+    el.textContent = n || '';
+    el.classList.toggle('err', bad);
+  }
+  $('#pulse').classList.toggle('off', !online);
+  $('#conn').textContent = online ? '排程器運作中' : '無法連線到後端';
+  document.title = `${v.title}・郵件排程台`;
+  $('#head').innerHTML = `<div><h1>${v.title}</h1><p>${v.desc}</p></div>
+    ${v.add ? `<button class="btn primary" data-act="new" data-t="${v.add[0]}">${icon('plus')}${v.add[1]}</button>` : ''}`;
+  $('#view').innerHTML = v.render();
+}
+
+function viewDashboard() {
+  const steps = [
+    ['servers', '新增郵件伺服器', '填寫 SMTP 主機（POP3 選填）', D.servers.length],
+    ['accounts', '新增帳號', '同一台伺服器可新增多組帳密', D.accounts.length],
+    ['jobs', '建立寄信排程', '設定收件者、內容與寄送時間', D.jobs.length],
+  ];
+  const next = steps.findIndex(s => !s[3]);
+  const setup = next < 0 ? '' : `<section class="card setup"><h2>開始使用</h2><p>完成三個步驟，系統就會依排程自動寄信。</p>
+    <div class="steps">${steps.map(([t, h, d, done], i) => `<div class="step ${done ? 'done' : i === next ? 'next' : ''}">
+      <div class="n">${done ? icon('check') : i + 1}</div><div><b>${h}</b><span>${d}</span>
+      ${i === next ? `<div><button class="btn primary sm" data-act="new" data-t="${t}">${icon('plus')}${h}</button></div>` : ''}</div></div>`).join('')}</div></section>`;
+
+  const active = D.jobs.filter(j => j.enabled).sort((a, b) => a.next_run.localeCompare(b.next_run));
+  const pops = D.accounts.filter(a => a.pop_enabled);
+  const errs = D.jobs.filter(jobErr).length + D.accounts.filter(popErr).length;
+  const tile = (href, ic, k, v, s, cls = '') => `<a class="card tile ${cls}" href="${href}"><span class="k">${icon(ic)}${k}</span><span class="v">${v}</span><span class="s">${s}</span></a>`;
+
+  return setup + `<div class="tiles">
+    ${tile('#jobs', 'clock', '啟用中的排程', active.length, `共 ${D.jobs.length} 個排程`)}
+    ${tile('#jobs', 'send', '下一封寄送', active[0] ? esc(rel(active[0].next_run)) : '—', active[0] ? `${esc(fmt(active[0].next_run))}・${esc(active[0].subject)}` : '沒有待寄的排程')}
+    ${tile('#accounts', 'inbox', '收信轉寄中', pops.length, `每 15 分鐘檢查・共 ${D.accounts.length} 個帳號`)}
+    ${tile(errs ? (D.jobs.some(jobErr) ? '#jobs' : '#accounts') : '#dashboard', 'alert', '需要注意', errs, errs ? '有排程或收信發生錯誤' : '一切正常', errs ? 'err' : '')}
+  </div>
+  <div class="panels">
+    <section class="card panel"><h2>即將寄送<a href="#jobs">全部排程</a></h2>
+      ${active.slice(0, 5).map(j => `<div class="mini"><div class="ic">${icon('clock')}</div>
+        <div class="stack"><div class="title">${esc(j.subject)}</div><div class="sub"><span class="t">${esc(byId('accounts', j.account_id)?.username)} → ${esc(j.recipients)}</span></div></div>
+        <div class="when"><b style="color:var(--text)">${esc(rel(j.next_run))}</b><span>${esc(fmt(j.next_run))}</span></div></div>`).join('')
+        || '<div class="none">沒有啟用中的排程</div>'}
+    </section>
+    <section class="card panel"><h2>最近紀錄<a href="#history">全部紀錄</a></h2>
+      ${D.logs.slice(0, 6).map(l => { const [label, ic, ok] = KIND[l.kind] || [l.kind, 'mail'];
+        return `<div class="mini"><div class="ic ${tone(l.status)}">${icon(ic)}</div>
+        <div class="stack"><div class="title">${esc(l.subject || '（無標題）')}</div><div class="sub"><span class="t">${label}・${esc(l.account)}${l.recipients ? ' → ' + esc(l.recipients) : ''}</span></div></div>
+        <div class="when">${statusBadge(l.status, ok)}<span>${esc(rel(l.ts))}</span></div></div>`; }).join('')
+        || '<div class="none">還沒有寄送或轉寄紀錄</div>'}
+    </section>
+  </div>`;
+}
+
+function viewJobs() {
+  if (!D.jobs.length) return D.accounts.length
+    ? empty('clock', '還沒有排程', '建立第一個寄信排程，系統會在指定時間自動寄出。', 'jobs', '新增排程')
+    : empty('user', '先新增寄件帳號', '排程需要一個寄件帳號；請先設定郵件伺服器與帳號。', D.servers.length ? 'accounts' : 'servers', D.servers.length ? '新增帳號' : '新增郵件伺服器');
+  const rows = [...D.jobs].sort((a, b) => b.enabled - a.enabled || a.next_run.localeCompare(b.next_run));
+  return `<div class="card"><div class="list-head"><span></span><span>排程</span><span>寄送時間</span><span>上次結果</span><span></span></div>
+    ${rows.map(j => {
+      const a = byId('accounts', j.account_id), rs = j.recipients.split(', ');
+      const done = !j.enabled && !+j.interval_min && j.last_status === 'OK';
+      return `<div class="row ${j.enabled ? '' : 'off'}">
+        <span class="switch" title="${j.enabled ? '停用' : '啟用'}此排程"><input type="checkbox" role="switch" aria-label="啟用排程：${esc(j.subject)}" data-act="toggle-job" data-id="${j.id}" ${j.enabled ? 'checked' : ''}><span></span></span>
+        <div class="stack"><div class="title">${esc(j.subject)}</div>
+          <div class="sub"><span class="sub acct">${icon('user')}<span class="t">${esc(a?.username ?? '?')}</span></span>${icon('forward')}<span class="t" title="${esc(j.recipients)}">${esc(rs[0])}${rs.length > 1 ? ` 等 ${rs.length} 人` : ''}</span></div></div>
+        <div class="stack col-sched"><div>${done ? '已寄出' : j.enabled ? esc(fmt(j.next_run)) : '<span class="sub">已停用</span>'}</div>
+          <div class="sub"><span class="badge accent">${every(j.interval_min)}</span>${j.enabled ? esc(rel(j.next_run)) : ''}</div></div>
+        <div class="stack col-result">${j.last_run ? `<div>${statusBadge(j.last_status)}</div><div class="sub">${esc(rel(j.last_run))}</div>` : '<span class="sub">尚未執行</span>'}</div>
+        <div class="actions">${ib('run', 'send', '立即寄送', 'jobs', j.id)}${ib('logs', 'history', '寄送紀錄', 'jobs', j.id)}${ib('edit', 'edit', '編輯', 'jobs', j.id)}${ib('dup', 'copy', '複製', 'jobs', j.id)}${ib('del', 'trash', '刪除', 'jobs', j.id, 'danger')}</div>
+      </div>`;
+    }).join('')}</div>`;
+}
+
+function viewAccounts() {
+  if (!D.accounts.length) return D.servers.length
+    ? empty('user', '還沒有帳號', '新增寄件帳號；同一台郵件伺服器可以新增多組不同的帳號密碼。', 'accounts', '新增帳號')
+    : empty('server', '先新增郵件伺服器', '帳號需要掛在一組郵件伺服器下，請先設定 SMTP 主機。', 'servers', '新增郵件伺服器');
+  return `<div class="grid">${D.accounts.map(a => {
+    const s = byId('servers', a.server_id), canPop = s?.pop_host && a.forward_to;
+    const popInfo = !s?.pop_host ? '<div class="sub">此伺服器沒有設定 POP3，無法收信</div>'
+      : !a.forward_to ? '<div class="sub">尚未設定轉寄信箱，請按「編輯」</div>'
+      : `<div class="sub">${icon('forward')}<span class="t" title="${esc(a.forward_to)}">轉寄到 ${esc(a.forward_to)}</span></div>`;
+    const popStatus = !a.pop_enabled ? '' : a.pop_last_check
+      ? `<div class="inline">${statusBadge(a.pop_status)}<span class="sub">${esc(rel(a.pop_last_check))}・下次 ${esc(rel(new Date(new Date(a.pop_last_check).getTime() + 15 * 60000)))}</span></div>`
+      : '<div class="sub">等待第一次收信…</div>';
+    return `<article class="card item">
+      <div class="item-head"><div class="avatar">${esc((a.from_name || a.username)[0])}</div>
+        <div class="stack"><div class="title">${esc(a.username)}</div><div class="sub">${icon('server')}<span class="t">${esc(s?.name)}・寄件人 ${esc(acctName(a))}</span></div></div></div>
+      <div class="box">
+        <div class="inline"><span class="switch"><input type="checkbox" role="switch" aria-label="POP3 收信轉寄：${esc(a.username)}" data-act="toggle-pop" data-id="${a.id}" ${a.pop_enabled ? 'checked' : ''} ${a.pop_enabled || canPop ? '' : 'disabled'}><span></span></span>
+          <b>POP3 收信轉寄</b><span class="sub push">每 15 分鐘</span></div>
+        ${popInfo}${popStatus}
+      </div>
+      <div class="item-foot">
+        <button class="btn sm" data-act="test" data-t="accounts" data-id="${a.id}">${icon('plug')}測試連線</button>
+        ${a.pop_enabled ? `<button class="btn sm" data-act="fetch" data-t="accounts" data-id="${a.id}">${icon('inbox')}立即收信</button>` : ''}
+        <span class="push"></span>${ib('edit', 'edit', '編輯', 'accounts', a.id)}${ib('del', 'trash', '刪除', 'accounts', a.id, 'danger')}
+      </div></article>`;
+  }).join('')}</div>`;
+}
+
+function viewServers() {
+  if (!D.servers.length) return empty('server', '還沒有郵件伺服器', '新增一組 SMTP 設定（可選填 POP3）。常見信箱可以一鍵套用設定。', 'servers', '新增郵件伺服器');
+  return `<div class="grid">${D.servers.map(s => {
+    const n = D.accounts.filter(a => a.server_id === s.id).length;
+    return `<article class="card item">
+      <div class="item-head"><div class="avatar sq">${icon('server')}</div>
+        <div class="stack"><div class="title">${esc(s.name)}</div><div class="sub">${n ? `${n} 個帳號使用中` : '尚無帳號'}</div></div></div>
+      <dl class="kv"><dt>SMTP</dt><dd>${esc(s.host)}:${s.port} <span class="badge">${SEC[s.security]}</span></dd>
+        <dt>POP3</dt><dd>${s.pop_host ? `${esc(s.pop_host)}:${s.pop_port} <span class="badge">${SEC[s.pop_security]}</span>` : '<span class="sub">未設定</span>'}</dd></dl>
+      <div class="item-foot"><button class="btn sm" data-act="new-account-for" data-t="servers" data-id="${s.id}">${icon('plus')}新增帳號</button>
+        <span class="push"></span>${ib('edit', 'edit', '編輯', 'servers', s.id)}${ib('del', 'trash', '刪除', 'servers', s.id, 'danger')}</div></article>`;
+  }).join('')}</div>`;
+}
+
+function viewHistory() {
+  const job = hist.job && byId('jobs', hist.job);
+  if (!job) hist.job = null;  // 排程已刪除就取消篩選
+  return `<div class="toolbar">
+    ${seg('hist-kind', {all: '全部', send: '寄信', forward: '轉寄', fail: '只看失敗'}, hist.kind)}
+    ${job ? `<span class="chip">排程：${esc(job.subject)}<button type="button" data-act="clear-job" aria-label="取消排程篩選">${icon('x')}</button></span>` : ''}
+    <input id="hist-q" class="search" type="search" aria-label="搜尋紀錄" placeholder="搜尋標題、收件者、帳號…" value="${esc(hist.q)}">
+  </div><div id="hist-list">${histList()}</div>`;
+}
+function dayLabel(d) {
+  const t = new Date();
+  if (d === localISO(t).slice(0, 10)) return '今天';
+  t.setDate(t.getDate() - 1);
+  if (d === localISO(t).slice(0, 10)) return '昨天';
+  return new Intl.DateTimeFormat('zh-TW', {year: 'numeric', month: 'long', day: 'numeric', weekday: 'short'}).format(new Date(d + 'T00:00'));
+}
+function histList() {
+  if (!D.logs.length) return `<div class="card empty"><div class="ic">${icon('history')}</div><h3>還沒有紀錄</h3><p>排程寄出、手動寄送或收信轉寄後，結果都會記錄在這裡。</p></div>`;
+  const q = hist.q.trim().toLowerCase();
+  const rows = D.logs.filter(l => (hist.kind === 'all' || (hist.kind === 'fail' ? tone(l.status) !== 'ok' : l.kind === hist.kind))
+    && (!hist.job || l.job_id === hist.job) && (!q || `${l.subject} ${l.recipients} ${l.account}`.toLowerCase().includes(q)));
+  if (!rows.length) return '<div class="card none">沒有符合條件的紀錄</div>';
+  let html = '', day = '';
+  for (const l of rows) {
+    if (l.ts.slice(0, 10) !== day) {
+      html += `${day ? '</div>' : ''}<h3 class="day">${dayLabel(day = l.ts.slice(0, 10))}</h3><div class="card">`;
+    }
+    const [label, ic, ok] = KIND[l.kind] || [l.kind, 'mail'];
+    html += `<div class="log"><span class="time">${l.ts.slice(11, 16)}</span><div class="ic ${tone(l.status)}">${icon(ic)}</div>
+      <div class="stack"><div class="title">${esc(l.subject || '（無標題）')}</div>
+        <div class="sub"><span class="t" title="${esc(l.recipients)}">${esc(l.account)}${l.recipients ? ' → ' + esc(l.recipients) : ''}</span></div></div>
+      <span class="badge">${label}・${l.trigger === 'manual' ? '手動' : '自動'}</span>${statusBadge(l.status, ok)}</div>`;
+  }
+  return html + '</div>';
+}
+document.addEventListener('input', e => { if (e.target.id === 'hist-q') { hist.q = e.target.value; $('#hist-list').innerHTML = histList(); } });
+
+/* ---------- editor drawer ---------- */
+const dlg = $('#drawer');
+const seg = (name, opts, val) => `<div class="seg" role="radiogroup">${Object.entries(opts).map(([k, l]) =>
+  `<label><input type="radio" name="${name}" value="${k}" ${String(k) === String(val) ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
+const chip = e => `<span class="chip ${EMAIL.test(e) ? '' : 'bad'}" data-email="${esc(e)}" title="${EMAIL.test(e) ? '' : '格式錯誤'}">${esc(e)}<button type="button" data-act="unchip" aria-label="移除 ${esc(e)}">${icon('x')}</button></span>`;
+const chips = (name, val) => `<div class="chips" data-for="${name}">${(val || '').split(/[,;\s]+/).filter(Boolean).map(chip).join('')}
+  <input type="text" inputmode="email" autocomplete="off" aria-label="輸入信箱" placeholder="輸入信箱後按 Enter"></div><input type="hidden" name="${name}" value="${esc(val || '')}">`;
+const DEFAULTS = {
+  servers: () => ({name: '', host: '', port: 587, security: 'starttls', pop_host: '', pop_port: 995, pop_security: 'ssl'}),
+  accounts: () => ({server_id: D.servers[0]?.id, username: '', from_addr: '', from_name: '', forward_to: '', pop_enabled: 0}),
+  jobs: () => ({account_id: D.accounts[0]?.id, recipients: '', subject: '', body: '', next_run: nextHour(), interval_min: 0, enabled: 1}),
+};
+
+const FORMS = {
+  servers: v => ({title: v.id ? '編輯郵件伺服器' : '新增郵件伺服器', fields: `
+    ${v.id ? '' : `<div class="field"><span class="label">快速套用常見信箱</span><div class="presets">
+      ${Object.keys(PRESETS).map(k => `<button type="button" class="btn sm" data-preset="${k}">${k}</button>`).join('')}</div></div>`}
+    <div class="field"><label for="f-name">名稱</label><input id="f-name" name="name" required autofocus value="${esc(v.name)}" placeholder="例如：公司信箱"></div>
+    <fieldset class="group"><legend>${icon('send')}寄信 SMTP</legend>
+      <div class="hp"><div class="field"><label for="f-host">主機</label><input id="f-host" name="host" required value="${esc(v.host)}" placeholder="smtp.example.com"></div>
+        <div class="field"><label for="f-port">Port</label><input id="f-port" name="port" type="number" min="1" max="65535" required value="${v.port}"></div></div>
+      <div class="field"><span class="label">加密方式</span>${seg('security', SEC, v.security)}</div>
+    </fieldset>
+    <fieldset class="group"><legend>${icon('inbox')}收信 POP3<span class="opt">選填</span></legend>
+      <div class="hp"><div class="field"><label for="f-phost">主機</label><input id="f-phost" name="pop_host" value="${esc(v.pop_host)}" placeholder="pop.example.com"></div>
+        <div class="field"><label for="f-pport">Port</label><input id="f-pport" name="pop_port" type="number" min="1" max="65535" value="${v.pop_port}"></div></div>
+      <div class="field"><span class="label">加密方式</span>${seg('pop_security', SEC, v.pop_security)}</div>
+      <div class="hint">只有要使用「收信自動轉寄」時才需要填寫。</div>
+    </fieldset>`}),
+
+  accounts: v => ({title: v.id ? '編輯帳號' : '新增帳號', fields: `
+    <div class="field"><label for="f-srv">郵件伺服器</label><select id="f-srv" name="server_id" required>
+      ${D.servers.map(s => `<option value="${s.id}" ${s.id === +v.server_id ? 'selected' : ''}>${esc(s.name)}（${esc(s.host)}）</option>`).join('')}</select></div>
+    <div class="callout info" id="pw-hint"></div>
+    <div class="two">
+      <div class="field"><label for="f-user">帳號</label><input id="f-user" name="username" required autofocus autocomplete="off" value="${esc(v.username)}" placeholder="you@example.com"></div>
+      <div class="field"><label for="f-pass">密碼</label><div class="pw"><input id="f-pass" name="password" type="password" autocomplete="new-password" placeholder="${v.id ? '已設定，留空表示不變更' : 'SMTP／POP3 登入密碼'}">
+        <button type="button" class="icon-btn" data-act="peek" aria-label="顯示或隱藏密碼" title="顯示密碼">${icon('eye')}</button></div></div>
+    </div>
+    <div class="two">
+      <div class="field"><label for="f-fname">寄件人名稱<span class="opt">選填</span></label><input id="f-fname" name="from_name" value="${esc(v.from_name)}" placeholder="例如：業務部"></div>
+      <div class="field"><label for="f-faddr">寄件地址<span class="opt">選填</span></label><input id="f-faddr" name="from_addr" type="email" value="${esc(v.from_addr)}" placeholder="預設與帳號相同"></div>
+    </div>
+    <fieldset class="group"><legend>${icon('inbox')}POP3 收信自動轉寄</legend>
+      <label class="check-row"><span class="switch"><input type="checkbox" role="switch" name="pop_enabled" ${+v.pop_enabled ? 'checked' : ''}><span></span></span>每 15 分鐘收信，並把新信轉寄出去</label>
+      <div class="field"><label>轉寄到</label>${chips('forward_to', v.forward_to)}</div>
+      <div class="callout" id="pop-warn"></div>
+      <div class="hint">開啟後第一次收信只會記錄信箱裡現有的信，之後進來的新信才會轉寄；信件會保留在伺服器上，並用這個帳號的 SMTP 寄出。</div>
+    </fieldset>`}),
+
+  jobs: v => ({title: v.id ? '編輯排程' : '新增排程', wide: true, fields: `
+    <div class="field"><label for="f-acct">寄件帳號</label><select id="f-acct" name="account_id" required autofocus>
+      ${D.accounts.map(a => `<option value="${a.id}" ${a.id === +v.account_id ? 'selected' : ''}>${esc(acctName(a))}・${esc(byId('servers', a.server_id)?.name)}</option>`).join('')}</select></div>
+    <div class="field"><label>收件者</label>${chips('recipients', v.recipients)}<div class="hint">可輸入多個信箱，按 Enter、逗號或空白分隔；所有人會在同一封信的收件者欄。</div></div>
+    <div class="field"><label for="f-subj">標題</label><input id="f-subj" name="subject" required value="${esc(v.subject)}" placeholder="例如：每日業績報表"></div>
+    <div class="field"><label for="f-body">內容</label><textarea id="f-body" name="body" required rows="9" placeholder="純文字內容">${esc(v.body)}</textarea></div>
+    <fieldset class="group"><legend>${icon('clock')}寄送時間</legend>
+      <div class="field"><span class="label">重複</span>${seg('repeat', REPEAT, REPEAT[v.interval_min] && String(v.interval_min) !== 'custom' ? v.interval_min : 'custom')}</div>
+      <div class="two"><div class="field"><label for="f-next" id="next-label">寄送時間</label><input id="f-next" name="next_run" type="datetime-local" required value="${esc(v.next_run)}"></div>
+        <div class="field" id="custom-wrap"><label for="f-int">每隔幾分鐘</label><input id="f-int" name="interval_min" type="number" min="1" required value="${+v.interval_min || 120}"></div></div>
+      <label class="check-row"><span class="switch"><input type="checkbox" role="switch" name="enabled" ${+v.enabled ? 'checked' : ''}><span></span></span>啟用此排程</label>
+    </fieldset>`,
+    preview: `<aside class="preview" aria-label="信件預覽"><span class="label">信件預覽</span>
+      <div class="mail"><dl><dt>寄件者</dt><dd id="pv-from"></dd><dt>收件者</dt><dd id="pv-to"></dd></dl>
+        <div class="subj" id="pv-subj"></div><div class="bd" id="pv-body"></div></div>
+      <div class="summary" id="pv-sum"></div></aside>`}),
+};
+
+function openEditor(t, v = {}) {
+  if (t === 'accounts' && !D.servers.length) { toast('請先新增一組郵件伺服器', 'warn'); t = 'servers'; v = {}; }
+  if (t === 'jobs' && !D.accounts.length) { toast(D.servers.length ? '請先新增寄件帳號' : '請先新增郵件伺服器', 'warn'); t = D.servers.length ? 'accounts' : 'servers'; v = {}; }
+  v = {...DEFAULTS[t](), ...v};
+  const f = FORMS[t](v);
+  dlg.className = 'drawer' + (f.wide ? ' wide' : '');
+  dlg.innerHTML = `<form data-t="${t}" ${v.id ? `data-id="${v.id}"` : ''}>
+    <header><h2 id="ed-title">${f.title}</h2><button type="button" class="icon-btn" data-close aria-label="關閉">${icon('x')}</button></header>
+    <div class="body"><div class="fields">${f.fields}</div>${f.preview || ''}</div>
+    <footer>${v.id ? `<button type="button" class="btn danger" data-act="del" data-t="${t}" data-id="${v.id}">${icon('trash')}刪除</button>` : ''}
+      <span class="push"></span><button type="button" class="btn" data-close>取消</button>
+      <button class="btn primary" data-save>${icon('check')}${v.id ? '儲存變更' : '建立'}</button></footer></form>`;
+  dlg.showModal();
+  refreshForm($('form', dlg));
+}
+
+function refreshForm(f) {
+  const E = f.elements, t = f.dataset.t;
+  if (t === 'accounts') {
+    const s = byId('servers', E.server_id.value), host = (s?.host || '').toLowerCase();
+    $('#pw-hint').innerHTML = /gmail|yahoo/.test(host)
+      ? `${icon('info')}<span>${host.includes('gmail') ? 'Gmail' : 'Yahoo'} 需要使用「應用程式密碼」（先開啟兩步驟驗證後產生），一般登入密碼會被拒絕。${host.includes('gmail') ? '收信轉寄還需要在 Gmail 設定中啟用 POP。' : ''}</span>` : '';
+    $('#pop-warn').innerHTML = s && !s.pop_host ? `${icon('alert')}<span>「${esc(s.name)}」沒有設定 POP3 主機，請先到「郵件伺服器」填寫後才能收信。</span>` : '';
+  }
+  if (t === 'jobs') {
+    const custom = E.repeat.value === 'custom';
+    $('#custom-wrap').hidden = !custom;
+    E.interval_min.disabled = !custom;
+    $('#next-label').textContent = E.repeat.value === '0' ? '寄送時間' : '首次寄送';
+    const a = byId('accounts', E.account_id.value), m = custom ? +E.interval_min.value : +E.repeat.value, when = E.next_run.value;
+    const ph = (el, val, alt) => { el.textContent = val || alt; el.classList.toggle('placeholder', !val); };
+    ph($('#pv-from'), a && acctName(a), '—');
+    ph($('#pv-to'), E.recipients.value, '尚未輸入收件者');
+    ph($('#pv-subj'), E.subject.value, '（無標題）');
+    ph($('#pv-body'), E.body.value, '（尚未輸入內容）');
+    const past = when && new Date(when) < new Date();
+    $('#pv-sum').innerHTML = icon('clock') + `<span>${!when ? '請選擇寄送時間' : m ? `從 ${esc(fmt(when))} 開始，${esc(every(m))}寄一次` : `將於 ${esc(fmt(when))} 寄出一次`}${
+      past && E.enabled.checked ? '。時間已過，儲存後會在 20 秒內寄出' : ''}${E.enabled.checked ? '' : '（目前停用）'}</span>`;
+  }
+}
+
+/* chips input */
+function syncChips(box) {
+  box.nextElementSibling.value = [...box.querySelectorAll('.chip')].map(c => c.dataset.email).join(', ');
+  refreshForm(box.closest('form'));
+}
+function commitChips(box) {
+  const input = $('input', box), have = new Set([...box.querySelectorAll('.chip')].map(c => c.dataset.email.toLowerCase()));
+  for (const e of input.value.split(/[,;\s]+/).filter(Boolean)) {
+    if (have.has(e.toLowerCase())) continue;
+    have.add(e.toLowerCase());
+    input.insertAdjacentHTML('beforebegin', chip(e));
+  }
+  input.value = '';
+  syncChips(box);
+}
+dlg.addEventListener('keydown', e => {
+  const box = e.target.closest('.chips');
+  if (!box) return;
+  if (['Enter', ',', ';', ' '].includes(e.key) || (e.key === 'Tab' && e.target.value)) { e.preventDefault(); commitChips(box); }
+  else if (e.key === 'Backspace' && !e.target.value) { box.querySelector('.chip:last-of-type')?.remove(); syncChips(box); }
+});
+dlg.addEventListener('focusout', e => { const box = e.target.closest('.chips'); if (box && e.target.value) commitChips(box); });
+dlg.addEventListener('paste', e => { const box = e.target.closest('.chips'); if (box) setTimeout(() => commitChips(box)); });
+dlg.addEventListener('mousedown', e => { if (e.target.classList.contains('chips')) { e.preventDefault(); $('input', e.target).focus(); } });
+
+dlg.addEventListener('input', e => refreshForm(e.target.form));
+dlg.addEventListener('change', e => {
+  const f = e.target.form, E = f.elements, n = e.target.name;
+  if (n === 'security' && Object.values(SMTP_PORT).includes(+E.port.value)) E.port.value = SMTP_PORT[e.target.value];
+  if (n === 'pop_security' && Object.values(POP_PORT).includes(+E.pop_port.value)) E.pop_port.value = POP_PORT[e.target.value];
+  refreshForm(f);
+});
+let downOnBackdrop = false;  // 在背景按下再放開才關閉，避免選取文字時誤關
+dlg.addEventListener('mousedown', e => { downOnBackdrop = e.target === dlg; });
+dlg.addEventListener('click', e => { if (e.target === dlg && downOnBackdrop) dlg.close(); });
+
+dlg.addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, t = f.dataset.t, id = f.dataset.id;
+  f.querySelectorAll('.chips').forEach(commitChips);
+  const bad = f.querySelector('.chip.bad');
+  if (bad) return toast(`信箱格式錯誤：${bad.dataset.email}`, 'err');
+  const d = Object.fromEntries(new FormData(f));
+  f.querySelectorAll('input[type=checkbox][name]').forEach(c => { d[c.name] = c.checked ? 1 : 0; });
+  if (t === 'jobs') {
+    if (!d.recipients) { $('.chips input', f).focus(); return toast('請至少輸入一個收件信箱', 'err'); }
+    d.interval_min = d.repeat === 'custom' ? +d.interval_min : +d.repeat;
+    delete d.repeat;
+  }
+  if (t === 'accounts' && d.pop_enabled) {
+    if (!byId('servers', d.server_id)?.pop_host) return toast('這台伺服器沒有設定 POP3，無法開啟收信轉寄', 'err');
+    if (!d.forward_to) { $('.chips input', f).focus(); return toast('開啟收信轉寄前，請先輸入轉寄信箱', 'err'); }
+  }
+  await busy($('[data-save]', f), async () => {
+    try {
+      await api(id ? 'PUT' : 'POST', id ? `${t}/${id}` : t, d);
+      dlg.close();
+      toast(id ? '已儲存變更' : '已建立');
+      await load();
+    } catch (err) { toast(err.message, 'err'); }
+  });
+});
+
+/* ---------- feedback ---------- */
+function toast(msg, t = 'ok') {
+  const box = $('#toasts'), el = document.createElement('div');
+  el.className = `toast ${t}`;
+  el.innerHTML = icon(t === 'ok' ? 'check' : 'alert') + `<div>${esc(msg)}</div>`;
+  box.append(el);
+  if (box.matches(':popover-open')) box.hidePopover();
+  box.showPopover();  // 重新開啟 → 疊在對話框上面
+  setTimeout(() => { el.remove(); if (!box.children.length && box.matches(':popover-open')) box.hidePopover(); }, t === 'ok' ? 3500 : 8000);
+}
+async function busy(btn, fn) {
+  const html = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spin"></span>' + (btn.classList.contains('icon-btn') ? '' : '處理中…');
+  inflight++;
+  try { return await fn(); } finally { inflight--; btn.disabled = false; btn.innerHTML = html; }
+}
+function ask(title, msg, ok = '刪除') {
+  const c = $('#confirm');
+  c.innerHTML = `<form method="dialog"><h3>${esc(title)}</h3><p>${esc(msg)}</p>
+    <div class="btns"><button class="btn" value="">取消</button><button class="btn danger-solid" value="ok">${esc(ok)}</button></div></form>`;
+  c.returnValue = '';
+  c.showModal();
+  return new Promise(res => c.addEventListener('close', () => res(c.returnValue === 'ok'), {once: true}));
+}
+function delMessage(t, row) {
+  if (t === 'servers') {
+    const accts = D.accounts.filter(a => a.server_id === row.id), jobs = D.jobs.filter(j => accts.some(a => a.id === j.account_id));
+    return [`刪除伺服器「${row.name}」？`, accts.length ? `使用它的 ${accts.length} 個帳號與 ${jobs.length} 個排程也會一起刪除，無法復原。` : '此動作無法復原。'];
+  }
+  if (t === 'accounts') {
+    const n = D.jobs.filter(j => j.account_id === row.id).length;
+    return [`刪除帳號「${row.username}」？`, n ? `這個帳號的 ${n} 個排程也會一起刪除，無法復原。` : '此動作無法復原。'];
+  }
+  return [`刪除排程「${row.subject}」？`, '此動作無法復原。'];
+}
+
+/* ---------- actions ---------- */
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-act],[data-close],[data-preset]');
+  if (!b) return;
+  if (b.hasAttribute('data-close')) return dlg.close();
+  if (b.dataset.preset) {
+    const E = b.closest('form').elements;
+    for (const [k, val] of Object.entries(PRESETS[b.dataset.preset])) E[k].value = val;
+    return refreshForm(b.closest('form'));
+  }
+  const {act, t, id} = b.dataset, row = id && byId(t, id);
+  if (act === 'new') return openEditor(t);
+  if (act === 'edit') return openEditor(t, row);
+  if (act === 'dup') return openEditor('jobs', {...row, id: undefined, subject: row.subject + '（複本）', enabled: 1});
+  if (act === 'new-account-for') return openEditor('accounts', {server_id: +id});
+  if (act === 'logs') { Object.assign(hist, {job: +id, kind: 'all', q: ''}); location.hash === '#history' ? render() : location.hash = '#history'; return; }
+  if (act === 'clear-job') { hist.job = null; return render(); }
+  if (act === 'detail') return toast(b.dataset.msg === 'OK' ? '寄送成功' : b.dataset.msg, tone(b.dataset.msg));
+  if (act === 'peek') { const i = b.previousElementSibling; i.type = i.type === 'password' ? 'text' : 'password'; return; }
+  if (act === 'unchip') { const box = b.closest('.chips'); b.closest('.chip').remove(); $('input', box).focus(); return syncChips(box); }
+  if (act === 'del') {
+    if (!(await ask(...delMessage(t, row)))) return;
+    try {
+      await api('DELETE', `${t}/${id}`);
+      if (dlg.open) dlg.close();
+      toast('已刪除');
+    } catch (err) { toast(err.message, 'err'); }
+    return load();
+  }
+  if (act === 'run' || act === 'fetch' || act === 'test') {
+    await busy(b, async () => {
+      try {
+        const {status} = await api('POST', `${t}/${id}/${act}`);
+        toast(act === 'run' && status === 'OK' ? `「${row.subject}」已寄出` : status, tone(status));
+      } catch (err) { toast(err.message, 'err'); }
+    });
+    return load();
+  }
+});
+
+document.addEventListener('change', async e => {
+  if (e.target.name === 'hist-kind') { hist.kind = e.target.value; $('#hist-list').innerHTML = histList(); return; }
+  const {act, id} = e.target.dataset;
+  if (act !== 'toggle-job' && act !== 'toggle-pop') return;
+  const [t, field] = act === 'toggle-job' ? ['jobs', 'enabled'] : ['accounts', 'pop_enabled'], on = e.target.checked;
+  try {
+    await api('PUT', `${t}/${id}`, {[field]: on ? 1 : 0});
+    const j = t === 'jobs' && byId('jobs', id);
+    toast(!on ? '已停用' : j && new Date(j.next_run) < new Date() ? '已啟用；寄送時間已過，會在 20 秒內寄出' : t === 'accounts' ? '已開啟收信轉寄，20 秒內會進行第一次收信' : '已啟用');
+  } catch (err) { e.target.checked = !on; toast(err.message, 'err'); }
+  load();
+});
+
+/* ---------- data ---------- */
+async function load() {
+  try {
+    [D.servers, D.accounts, D.jobs, D.logs] = await Promise.all(['servers', 'accounts', 'jobs', 'logs'].map(t => api('GET', t)));
+    online = true;
+  } catch { online = false; }
+  render();
+}
+window.addEventListener('hashchange', render);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+// 自動更新；鍵盤操作清單時先不重畫，避免焦點跳掉
+setInterval(() => { if (!inflight && !document.hidden && !$('#view').contains(document.activeElement)) load(); }, 15000);
+load();
+</script>
+</body>
+</html>
