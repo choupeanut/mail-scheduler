@@ -48,7 +48,8 @@ class FakeSMTP(socketserver.StreamRequestHandler):
                 out("250-fake\r\n250 AUTH PLAIN")
             elif cmd.upper().startswith("AUTH PLAIN"):
                 user = base64.b64decode(cmd.split()[2]).split(b"\0")[1].decode()
-                out("235 ok")
+                # 模擬台大：帳號帶 @網域 時 SMTP 認證失敗
+                out("454 4.7.0 Temporary authentication failure" if user.startswith("full@") else "235 ok")
             elif cmd.upper() == "DATA":
                 out("354 go")
                 lines = []
@@ -121,6 +122,10 @@ assert acct("alice@x.com", 1) == 400, "轉寄給自己會循環"
 assert acct("", 1) == 400, "啟用要有轉寄信箱"
 assert call("POST", f"accounts/{a1}/fetch")[1]["status"].startswith("錯誤")  # 伺服器還沒設 POP3
 assert call("POST", f"accounts/{a1}/test")[1]["status"] == "SMTP 登入成功"
+a3 = call("POST", "accounts", {"server_id": sid, "username": "full@ntu.edu.tw", "password": "p3"})[1]["id"]
+msg = call("POST", f"accounts/{a3}/test")[1]["status"]
+assert msg.startswith("SMTP 登入失敗 (454") and "改成「full」" in msg, msg
+call("DELETE", f"accounts/{a3}")
 call("PUT", f"servers/{sid}", {"pop_host": "127.0.0.1", "pop_port": pop.server_address[1], "pop_security": "none"})
 assert call("POST", f"accounts/{a1}/test")[1]["status"] == "SMTP 登入成功；POP3 登入成功（信箱有 0 封）"
 assert acct("boss@z.com", 1) == 200

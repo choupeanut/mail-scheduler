@@ -133,6 +133,12 @@ def smtp_login(r):
             smtp.starttls(context=ctx)
         if r["password"]:
             smtp.login(r["username"], r["password"])
+    except smtplib.SMTPAuthenticationError as e:
+        smtp.close()
+        # 有些伺服器（例如台大）POP3 接受完整信箱，SMTP 卻只認 @ 前面的帳號
+        hint = (f"；有些伺服器的帳號不含 @ 後面的網域，可試著把帳號改成「{r['username'].split('@')[0]}」、"
+                "寄件地址填完整信箱") if "@" in r["username"] else ""
+        raise ValueError(f"SMTP 登入失敗 ({e.smtp_code}, {e.smtp_error.decode(errors='replace')}){hint}") from None
     except Exception:
         smtp.close()
         raise
@@ -181,7 +187,7 @@ def test_account(account_id):
         smtp_login(r).quit()
         out.append("SMTP 登入成功" if r["password"] else "SMTP 連線成功（沒有密碼，未登入）")
     except Exception as e:
-        out.append(f"SMTP 失敗: {e}")
+        out.append(str(e) if str(e).startswith("SMTP") else f"SMTP 失敗: {e}")
     if r["pop_host"]:
         try:
             pop = pop_login(r)

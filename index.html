@@ -593,7 +593,8 @@ const FORMS = {
       ${D.servers.map(s => `<option value="${s.id}" ${s.id === +v.server_id ? 'selected' : ''}>${esc(s.name)}（${esc(s.host)}）</option>`).join('')}</select></div>
     <div class="callout info" id="pw-hint"></div>
     <div class="two">
-      <div class="field"><label for="f-user">帳號</label><input id="f-user" name="username" required autofocus autocomplete="off" value="${esc(v.username)}" placeholder="you@example.com"></div>
+      <div class="field"><label for="f-user">帳號</label><input id="f-user" name="username" required autofocus autocomplete="off" value="${esc(v.username)}" placeholder="you@example.com">
+        <span class="hint">有些學校或公司信箱（例如台大）只填 @ 前面的帳號，這時寄件地址請填完整信箱。</span></div>
       <div class="field"><label for="f-pass">密碼</label><div class="pw"><input id="f-pass" name="password" type="password" autocomplete="new-password" placeholder="${v.id ? '已設定，留空表示不變更' : 'SMTP／POP3 登入密碼'}">
         <button type="button" class="icon-btn" data-act="peek" aria-label="顯示或隱藏密碼" title="顯示密碼">${icon('eye')}</button></div></div>
     </div>
