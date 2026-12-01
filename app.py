@@ -14,6 +14,7 @@ DB = os.environ.get("DB_PATH") or os.path.join(DIR, "mailer.db")
 HOST, PORT = os.environ.get("HOST", "0.0.0.0"), int(os.environ.get("PORT", 8025))
 FMT = "%Y-%m-%dT%H:%M"
 POP_EVERY = timedelta(minutes=15)
+RETRY_EVERY, RETRY_FOR = timedelta(minutes=10), timedelta(hours=2)  # 排程寄送失敗：每 10 分鐘重試，最多 2 小時
 # 選填：BASIC_AUTH=帳號:密碼 → 整個網站需要登入
 AUTH = "Basic " + base64.b64encode(os.environ["BASIC_AUTH"].encode()).decode() if os.environ.get("BASIC_AUTH") else ""
 # 允許的 Host：IP、單一名稱（如 my-pc）、內網網域；其他名稱要加到 ALLOWED_HOSTS（逗號分隔）
@@ -39,7 +40,7 @@ CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY,
   account_id INTEGER NOT NULL REFERENCES accounts ON DELETE CASCADE,
   recipients TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL,
   next_run TEXT NOT NULL, interval_min INTEGER NOT NULL DEFAULT 0 CHECK(interval_min >= 0),
-  enabled INTEGER NOT NULL DEFAULT 1, last_run TEXT, last_status TEXT);
+  enabled INTEGER NOT NULL DEFAULT 1, last_run TEXT, last_status TEXT, retry_at TEXT);
 -- 歷史紀錄存文字快照（不用外鍵），刪掉帳號或排程後紀錄仍保留
 CREATE TABLE IF NOT EXISTS logs(id INTEGER PRIMARY KEY, ts TEXT NOT NULL,
   kind TEXT NOT NULL, trigger TEXT NOT NULL, account TEXT NOT NULL, subject TEXT NOT NULL,
@@ -74,6 +75,8 @@ def init():
     os.makedirs(os.path.dirname(DB), exist_ok=True)
     with db() as c:
         c.executescript(SCHEMA)
+        with suppress(sqlite3.OperationalError):  # 舊資料庫補欄位（已存在會丟錯）
+            c.execute("ALTER TABLE jobs ADD COLUMN retry_at TEXT")
     # ponytail: 密碼以明文存在 SQLite（SMTP/POP3 登入需要原文），靠檔案權限 600 + 不回傳給前端保護
     os.chmod(DB, 0o600)
 
@@ -113,6 +116,8 @@ def clean(table, data, create):
         d["pop_baseline"] = 0  # 停用後再啟用：重新記錄現有信件，不補轉停用期間的信
     if "from_addr" in d and d["from_addr"] and not EMAIL.match(d["from_addr"]):
         raise ValueError("寄件地址格式錯誤")
+    if table == "jobs" and not create:
+        d["retry_at"] = None  # 編輯／停用排程 = 取消進行中的重試
     if "next_run" in d:
         d["next_run"] = datetime.fromisoformat(d["next_run"]).strftime(FMT)
     return d
@@ -227,12 +232,24 @@ def run_job(job_id, reschedule):
         status = "OK"
     except Exception as e:
         status = f"錯誤: {e}"
+    now, retry = datetime.now(), None
+    if reschedule and status != "OK":  # 排程失敗：在重試期限內（且不超過下一次排程）稍後重試
+        step = timedelta(minutes=r["interval_min"])
+        retry = now + RETRY_EVERY
+        if retry - datetime.fromisoformat(r["next_run"]) < (min(RETRY_FOR, step) if step else RETRY_FOR):
+            status += f"（將於 {retry:%H:%M} 重試）"
+        else:
+            retry = None
+            status += "（重試仍失敗，這次略過）" if r["retry_at"] else ""
+    # 失敗放棄或成功 → 排下一次；重試期間手動寄成功也算這次寄過了，不會重複寄
+    advance = (reschedule and not retry) or (status == "OK" and r["retry_at"])
     log("send", "schedule" if reschedule else "manual", r["username"], r["subject"], r["recipients"], status, job_id)
-    now = datetime.now()
     with db() as c:
         c.execute("UPDATE jobs SET last_run = ?, last_status = ? WHERE id = ?", (now.strftime(FMT), status, job_id))
+        if retry or advance:
+            c.execute("UPDATE jobs SET retry_at = ? WHERE id = ?", (retry and retry.strftime(FMT), job_id))
         j = c.execute("SELECT next_run, interval_min FROM jobs WHERE id = ?", (job_id,)).fetchone()
-        if reschedule and j:
+        if advance and j:
             if j["interval_min"]:  # 重複：跳到下一個未來的時間點（錯過的不補寄）
                 nxt, step = datetime.fromisoformat(j["next_run"]), timedelta(minutes=j["interval_min"])
                 nxt += step * ((now - nxt) // step + 1)
@@ -316,7 +333,7 @@ def fetch_mail(account_id, trigger="schedule"):
 def tick():
     now = datetime.now()
     with db() as c:
-        jobs = [r[0] for r in c.execute("SELECT id FROM jobs WHERE enabled = 1 AND next_run <= ?",
+        jobs = [r[0] for r in c.execute("SELECT id FROM jobs WHERE enabled = 1 AND COALESCE(retry_at, next_run) <= ?",
                                         (now.strftime(FMT),))]
         pops = [r[0] for r in c.execute("SELECT id FROM accounts WHERE pop_enabled = 1 AND "
                                         "(pop_last_check IS NULL OR pop_last_check <= ?)",

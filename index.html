@@ -387,6 +387,7 @@ const statusBadge = (s, ok) => `<button type="button" class="badge ${tone(s)}" d
 const empty = (ic, h, p, t, label) => `<div class="card empty"><div class="ic">${icon(ic)}</div><h3>${h}</h3><p>${p}</p>
   <button class="btn primary" data-act="new" data-t="${t}">${icon('plus')}${label}</button></div>`;
 const jobErr = j => tone(j.last_status) === 'err';
+const due = j => j.retry_at || j.next_run;  // 重試中 → 下次嘗試的時間
 const popErr = a => a.pop_enabled && tone(a.pop_status) === 'err';
 
 /* ---------- views ---------- */
@@ -430,14 +431,14 @@ function viewDashboard() {
       <div class="n">${done ? icon('check') : i + 1}</div><div><b>${h}</b><span>${d}</span>
       ${i === next ? `<div><button class="btn primary sm" data-act="new" data-t="${t}">${icon('plus')}${h}</button></div>` : ''}</div></div>`).join('')}</div></section>`;
 
-  const active = D.jobs.filter(j => j.enabled).sort((a, b) => a.next_run.localeCompare(b.next_run));
+  const active = D.jobs.filter(j => j.enabled).sort((a, b) => due(a).localeCompare(due(b)));
   const pops = D.accounts.filter(a => a.pop_enabled);
   const errs = D.jobs.filter(jobErr).length + D.accounts.filter(popErr).length;
   const tile = (href, ic, k, v, s, cls = '') => `<a class="card tile ${cls}" href="${href}"><span class="k">${icon(ic)}${k}</span><span class="v">${v}</span><span class="s">${s}</span></a>`;
 
   return setup + `<div class="tiles">
     ${tile('#jobs', 'clock', '啟用中的排程', active.length, `共 ${D.jobs.length} 個排程`)}
-    ${tile('#jobs', 'send', '下一封寄送', active[0] ? esc(rel(active[0].next_run)) : '—', active[0] ? `${esc(fmt(active[0].next_run))}・${esc(active[0].subject)}` : '沒有待寄的排程')}
+    ${tile('#jobs', 'send', '下一封寄送', active[0] ? esc(rel(due(active[0]))) : '—', active[0] ? `${active[0].retry_at ? '重試・' : ''}${esc(fmt(due(active[0])))}・${esc(active[0].subject)}` : '沒有待寄的排程')}
     ${tile('#accounts', 'inbox', '收信轉寄中', pops.length, `每 15 分鐘檢查・共 ${D.accounts.length} 個帳號`)}
     ${tile(errs ? (D.jobs.some(jobErr) ? '#jobs' : '#accounts') : '#dashboard', 'alert', '需要注意', errs, errs ? '有排程或收信發生錯誤' : '一切正常', errs ? 'err' : '')}
   </div>
@@ -445,7 +446,7 @@ function viewDashboard() {
     <section class="card panel"><h2>即將寄送<a href="#jobs">全部排程</a></h2>
       ${active.slice(0, 5).map(j => `<div class="mini"><div class="ic">${icon('clock')}</div>
         <div class="stack"><div class="title">${esc(j.subject)}</div><div class="sub"><span class="t">${esc(byId('accounts', j.account_id)?.username)} → ${esc(j.recipients)}</span></div></div>
-        <div class="when"><b style="color:var(--text)">${esc(rel(j.next_run))}</b><span>${esc(fmt(j.next_run))}</span></div></div>`).join('')
+        <div class="when"><b style="color:var(--text)">${esc(rel(due(j)))}</b><span>${j.retry_at ? '<span class="badge warn">重試</span>' : esc(fmt(j.next_run))}</span></div></div>`).join('')
         || '<div class="none">沒有啟用中的排程</div>'}
     </section>
     <section class="card panel"><h2>最近紀錄<a href="#history">全部紀錄</a></h2>
@@ -462,7 +463,7 @@ function viewJobs() {
   if (!D.jobs.length) return D.accounts.length
     ? empty('clock', '還沒有排程', '建立第一個寄信排程，系統會在指定時間自動寄出。', 'jobs', '新增排程')
     : empty('user', '先新增寄件帳號', '排程需要一個寄件帳號；請先設定郵件伺服器與帳號。', D.servers.length ? 'accounts' : 'servers', D.servers.length ? '新增帳號' : '新增郵件伺服器');
-  const rows = [...D.jobs].sort((a, b) => b.enabled - a.enabled || a.next_run.localeCompare(b.next_run));
+  const rows = [...D.jobs].sort((a, b) => b.enabled - a.enabled || due(a).localeCompare(due(b)));
   return `<div class="card"><div class="list-head"><span></span><span>排程</span><span>寄送時間</span><span>上次結果</span><span></span></div>
     ${rows.map(j => {
       const a = byId('accounts', j.account_id), rs = j.recipients.split(', ');
@@ -472,7 +473,8 @@ function viewJobs() {
         <div class="stack"><div class="title">${esc(j.subject)}</div>
           <div class="sub"><span class="sub acct">${icon('user')}<span class="t">${esc(a?.username ?? '?')}</span></span>${icon('forward')}<span class="t" title="${esc(j.recipients)}">${esc(rs[0])}${rs.length > 1 ? ` 等 ${rs.length} 人` : ''}</span></div></div>
         <div class="stack col-sched"><div>${done ? '已寄出' : j.enabled ? esc(fmt(j.next_run)) : '<span class="sub">已停用</span>'}</div>
-          <div class="sub"><span class="badge accent">${every(j.interval_min)}</span>${j.enabled ? esc(rel(j.next_run)) : ''}</div></div>
+          <div class="sub">${j.retry_at ? `<span class="badge warn" title="寄送失敗，每 10 分鐘自動重試，最多 2 小時">重試中</span>${esc(rel(j.retry_at))}`
+            : `<span class="badge accent">${every(j.interval_min)}</span>${j.enabled ? esc(rel(j.next_run)) : ''}`}</div></div>
         <div class="stack col-result">${j.last_run ? `<div>${statusBadge(j.last_status)}</div><div class="sub">${esc(rel(j.last_run))}</div>` : '<span class="sub">尚未執行</span>'}</div>
         <div class="actions">${ib('run', 'send', '立即寄送', 'jobs', j.id)}${ib('logs', 'history', '寄送紀錄', 'jobs', j.id)}${ib('edit', 'edit', '編輯', 'jobs', j.id)}${ib('dup', 'copy', '複製', 'jobs', j.id)}${ib('del', 'trash', '刪除', 'jobs', j.id, 'danger')}</div>
       </div>`;

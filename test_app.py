@@ -1,6 +1,6 @@
 """端對端自我檢查：假 SMTP + 假 POP3 伺服器 + API + 排程。  python3 test_app.py"""
 import base64, json, os, socketserver, tempfile, threading, urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta
 from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser
@@ -9,6 +9,7 @@ import app
 
 got = []  # (登入帳號, 原始信件)
 mailbox = []  # POP3 信箱: (UIDL, 原始信件 bytes)
+down = False  # True = SMTP 伺服器拒絕連線
 
 
 class FakePOP(socketserver.StreamRequestHandler):
@@ -40,6 +41,8 @@ def mail(uid, subject, body):
 class FakeSMTP(socketserver.StreamRequestHandler):
     def handle(self):
         out = lambda s: self.wfile.write(s.encode() + b"\r\n")
+        if down:
+            return out("421 down")
         out("220 fake")
         user = None
         for line in self.rfile:
@@ -115,6 +118,45 @@ assert any("To: t1@y.com, t2@y.com" in m and "Alice <alice@x.com>" in m for _, m
 assert call("POST", f"jobs/{j2}/run")[1]["status"] == "OK"
 bad = [r for r in jobs.values() if "\n" in r["subject"]][0]
 assert call("POST", f"jobs/{bad['id']}/run")[1]["status"].startswith("錯誤")
+
+# 排程寄送失敗 → 稍後重試（next_run 不動）；恢復後寄出並排下一次
+now = datetime.now().strftime(app.FMT)
+past = (datetime.now() - timedelta(minutes=30)).strftime(app.FMT)
+j3 = call("POST", "jobs", {"account_id": a1, "recipients": "r@y.com", "subject": "retry", "body": "b",
+                           "next_run": past, "interval_min": 1440})[1]["id"]
+job = lambda: next(r for r in call("GET", "jobs")[1] if r["id"] == j3)
+
+
+def retry_db(t):  # 模擬重試時間已到
+    with app.db() as c:
+        c.execute("UPDATE jobs SET retry_at = ? WHERE id = ?", (t, j3))
+
+
+down = True
+app.tick()
+assert job()["retry_at"] > now and job()["next_run"] == past and "重試）" in job()["last_status"], job()
+n = len(call("GET", "logs")[1])
+app.tick()
+assert len(call("GET", "logs")[1]) == n, "還沒到重試時間"
+down = False
+retry_db(past)
+app.tick()
+assert job()["last_status"] == "OK" and job()["retry_at"] is None and job()["next_run"] > now, job()
+# 重試超過 2 小時 → 放棄這次，排下一次
+down = True
+call("PUT", f"jobs/{j3}", {"next_run": (datetime.now() - timedelta(hours=3)).strftime(app.FMT)})
+retry_db(past)
+app.tick()
+assert "略過" in job()["last_status"] and job()["retry_at"] is None and job()["next_run"] > now, job()
+# 編輯排程會取消重試；重試中手動寄成功 → 不再重試，排下一次
+call("PUT", f"jobs/{j3}", {"next_run": past})
+app.tick()
+assert job()["retry_at"]
+assert call("PUT", f"jobs/{j3}", {"enabled": 1})[0] == 200 and job()["retry_at"] is None
+app.tick()
+down = False
+assert job()["retry_at"] and call("POST", f"jobs/{j3}/run")[1]["status"] == "OK"
+assert job()["retry_at"] is None and job()["next_run"] > now, job()
 
 # POP3 轉寄：驗證
 acct = lambda fwd, on: call("PUT", f"accounts/{a1}", {"username": "alice@x.com", "forward_to": fwd, "pop_enabled": on})[0]
